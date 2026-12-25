@@ -3,6 +3,8 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+def appVersionCode = providers.gradleProperty('VERSION_CODE').getOrElse('1').toInteger()
+
 android {
     namespace 'com.philipasuncion.templeglow'
     compileSdk 35
@@ -11,8 +13,8 @@ android {
         applicationId 'com.philipasuncion.templeglow'
         minSdk 23
         targetSdk 35
-        versionCode (project.findProperty('VERSION_CODE') ?: '1').toString().toInteger()
-        versionName "1.0.${versionCode}"
+        versionCode appVersionCode
+        versionName "1.0.${appVersionCode}"
     }
 
     compileOptions {
