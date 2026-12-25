@@ -113,10 +113,20 @@ class MainActivity : Activity() {
         fun appendMp4Chunk(chunk: String): String {
             return try {
                 val stream = output ?: throw IllegalStateException("MP4 save was not started")
-                if (chunk.isEmpty() || chunk.length % 4 != 0) {
-                    throw IllegalArgumentException("Invalid MP4 data chunk")
+                // WebView bridge strings can contain whitespace or URL-safe Base64.
+                // Decode each chunk independently and tolerate missing final padding.
+                val clean = chunk
+                    .substringAfter("base64,", chunk)
+                    .filterNot { it.isWhitespace() }
+                    .replace('-', '+')
+                    .replace('_', '/')
+                if (clean.isEmpty() || clean.any { !(it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '+' || it == '/' || it == '=') }) {
+                    throw IllegalArgumentException("Invalid MP4 Base64 characters")
                 }
-                val bytes = Base64.decode(chunk, Base64.DEFAULT)
+                val unpadded = clean.trimEnd('=')
+                if (unpadded.length % 4 == 1) throw IllegalArgumentException("Incomplete MP4 Base64 chunk")
+                val padded = unpadded + "=".repeat((4 - unpadded.length % 4) % 4)
+                val bytes = Base64.decode(padded, Base64.NO_WRAP)
                 stream.write(bytes)
                 "OK"
             } catch (e: Exception) {
