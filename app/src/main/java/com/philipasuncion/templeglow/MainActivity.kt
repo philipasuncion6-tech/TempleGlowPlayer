@@ -84,7 +84,19 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun saveMp4(base64Data: String): String {
             return try {
-                val bytes = Base64.decode(base64Data, Base64.DEFAULT)
+                // Accept a raw Base64 payload or a data URL from WebView.
+                // Normalize URL-safe characters, whitespace and missing padding
+                // before decoding so large MP4 exports are not rejected.
+                val payload = base64Data
+                    .substringAfter("base64,", base64Data)
+                    .filterNot { it.isWhitespace() }
+                    .replace('-', '+')
+                    .replace('_', '/')
+                if (payload.isEmpty() || payload.length % 4 == 1) {
+                    throw IllegalArgumentException("Invalid or incomplete MP4 Base64 data")
+                }
+                val padded = payload + "=".repeat((4 - payload.length % 4) % 4)
+                val bytes = Base64.decode(padded, Base64.DEFAULT)
                 val name = "TempleGlowPlayer-${System.currentTimeMillis()}.mp4"
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val values = ContentValues().apply {
