@@ -11,6 +11,7 @@ import android.util.Base64
 import android.webkit.JavascriptInterface
 import java.io.File
 import java.io.FileOutputStream
+import java.io.OutputStream
 import android.os.Bundle
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -47,25 +48,12 @@ class MainActivity : Activity() {
             ): Boolean {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = callback
-
-                // ACTION_OPEN_DOCUMENT reliably returns persistable content:// URIs
-                // for audio, video and .lrc/text files on modern Android versions.
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
-                    putExtra(
-                        Intent.EXTRA_MIME_TYPES,
-                        arrayOf(
-                            "audio/*",
-                            "video/*",
-                            "text/*",
-                            "application/octet-stream",
-                            "*/*"
-                        )
-                    )
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "video/*", "text/*", "application/octet-stream", "*/*"))
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-
                 return try {
                     startActivityForResult(intent, fileRequestCode)
                     true
@@ -76,28 +64,23 @@ class MainActivity : Activity() {
                 }
             }
         }
-
         webView.loadUrl("file:///android_asset/index.html")
     }
 
     inner class ExportBridge {
+        private var output: OutputStream? = null
+        private var pendingUri: Uri? = null
+        private var pendingValues: ContentValues? = null
+        private var targetFile: File? = null
+        private var outputName: String? = null
+
         @JavascriptInterface
-        fun saveMp4(base64Data: String): String {
+        @Synchronized
+        fun beginMp4(): String {
             return try {
-                // Accept a raw Base64 payload or a data URL from WebView.
-                // Normalize URL-safe characters, whitespace and missing padding
-                // before decoding so large MP4 exports are not rejected.
-                val payload = base64Data
-                    .substringAfter("base64,", base64Data)
-                    .filterNot { it.isWhitespace() }
-                    .replace('-', '+')
-                    .replace('_', '/')
-                if (payload.isEmpty() || payload.length % 4 == 1) {
-                    throw IllegalArgumentException("Invalid or incomplete MP4 Base64 data")
-                }
-                val padded = payload + "=".repeat((4 - payload.length % 4) % 4)
-                val bytes = Base64.decode(padded, Base64.DEFAULT)
+                abortInternal()
                 val name = "TempleGlowPlayer-${System.currentTimeMillis()}.mp4"
+                outputName = name
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val values = ContentValues().apply {
                         put(MediaStore.Downloads.DISPLAY_NAME, name)
@@ -107,33 +90,114 @@ class MainActivity : Activity() {
                     }
                     val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                         ?: throw IllegalStateException("Cannot create Downloads file")
-                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                        ?: throw IllegalStateException("Cannot write MP4")
-                    values.clear()
-                    values.put(MediaStore.Downloads.IS_PENDING, 0)
-                    contentResolver.update(uri, values, null, null)
+                    pendingUri = uri
+                    pendingValues = values
+                    output = contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("Cannot open MP4 output")
                 } else {
                     val dir = getExternalFilesDir(Environment.DIRECTORY_MOVIES)
                         ?: throw IllegalStateException("Movies folder unavailable")
-                    FileOutputStream(File(dir, name)).use { it.write(bytes) }
+                    val file = File(dir, name)
+                    targetFile = file
+                    output = FileOutputStream(file)
                 }
+                "READY"
+            } catch (e: Exception) {
+                abortInternal()
+                "ERROR:${e.message ?: "Cannot start MP4 save"}"
+            }
+        }
+
+        @JavascriptInterface
+        @Synchronized
+        fun appendMp4Chunk(chunk: String): String {
+            return try {
+                val stream = output ?: throw IllegalStateException("MP4 save was not started")
+                if (chunk.isEmpty() || chunk.length % 4 != 0) {
+                    throw IllegalArgumentException("Invalid MP4 data chunk")
+                }
+                val bytes = Base64.decode(chunk, Base64.DEFAULT)
+                stream.write(bytes)
+                "OK"
+            } catch (e: Exception) {
+                abortInternal()
+                "ERROR:${e.message ?: "Cannot write MP4 data"}"
+            }
+        }
+
+        @JavascriptInterface
+        @Synchronized
+        fun finishMp4(): String {
+            return try {
+                val stream = output ?: throw IllegalStateException("No MP4 data to finish")
+                stream.flush()
+                stream.close()
+                output = null
+                val uri = pendingUri
+                if (uri != null) {
+                    val values = pendingValues ?: ContentValues()
+                    values.clear()
+                    values.put(MediaStore.Downloads.IS_PENDING, 0)
+                    contentResolver.update(uri, values, null, null)
+                }
+                val name = outputName ?: "TempleGlowPlayer.mp4"
+                pendingUri = null
+                pendingValues = null
+                targetFile = null
+                outputName = null
                 "SAVED:$name"
             } catch (e: Exception) {
+                abortInternal()
+                "ERROR:${e.message ?: "Cannot finish MP4 save"}"
+            }
+        }
+
+        @Synchronized
+        private fun abortInternal() {
+            try { output?.close() } catch (_: Exception) {}
+            output = null
+            pendingUri?.let { try { contentResolver.delete(it, null, null) } catch (_: Exception) {} }
+            pendingUri = null
+            pendingValues = null
+            targetFile?.let { try { it.delete() } catch (_: Exception) {} }
+            targetFile = null
+            outputName = null
+        }
+
+        @JavascriptInterface
+        fun saveMp4(base64Data: String): String {
+            return try {
+                val payload = base64Data.substringAfter("base64,", base64Data)
+                    .filterNot { it.isWhitespace() }.replace('-', '+').replace('_', '/')
+                if (payload.isEmpty() || payload.length % 4 == 1) throw IllegalArgumentException("Invalid or incomplete MP4 Base64 data")
+                val padded = payload + "=".repeat((4 - payload.length % 4) % 4)
+                val bytes = Base64.decode(padded, Base64.DEFAULT)
+                val start = beginMp4()
+                if (start != "READY") return start
+                val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                val chunkSize = 48 * 1024
+                var offset = 0
+                while (offset < encoded.length) {
+                    val end = minOf(offset + chunkSize, encoded.length)
+                    val result = appendMp4Chunk(encoded.substring(offset, end))
+                    if (result != "OK") return result
+                    offset = end
+                }
+                finishMp4()
+            } catch (e: Exception) {
+                abortInternal()
                 "ERROR:${e.message ?: "Cannot save MP4"}"
             }
         }
     }
 
-    @Deprecated("Deprecated in Android API, retained for WebView file chooser compatibility")
+    @Deprecated("Deprecated for Android API compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == fileRequestCode) {
             val result = if (resultCode == Activity.RESULT_OK) {
-                WebChromeClient.FileChooserParams.parseResult(resultCode, data)
-                    ?: data?.data?.let { arrayOf(it) }
-            } else {
-                null
-            }
+                WebChromeClient.FileChooserParams.parseResult(resultCode, data) ?: data?.data?.let { arrayOf(it) }
+            } else null
             fileCallback?.onReceiveValue(result)
             fileCallback = null
         }
