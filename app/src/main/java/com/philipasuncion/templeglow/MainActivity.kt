@@ -18,6 +18,8 @@ import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebResourceRequest
+import androidx.webkit.WebViewAssetLoader
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
@@ -39,7 +41,21 @@ class MainActivity : Activity() {
         }
 
         webView.addJavascriptInterface(ExportBridge(), "TempleExport")
-        webView.webViewClient = WebViewClient()
+        // Serve local app assets from a secure HTTPS origin so FFmpeg's Web Workers
+        // and WebAssembly can load in Android WebView (file:// blocks worker loading).
+        val assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): android.webkit.WebResourceResponse? {
+                val url = request?.url ?: return super.shouldInterceptRequest(view, request)
+                return assetLoader.shouldInterceptRequest(url)
+                    ?: super.shouldInterceptRequest(view, request)
+            }
+        }
         webView.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
                 view: WebView?,
@@ -64,7 +80,7 @@ class MainActivity : Activity() {
                 }
             }
         }
-        webView.loadUrl("file:///android_asset/index.html")
+        webView.loadUrl("https://appassets.androidplatform.net/assets/index.html")
     }
 
     inner class ExportBridge {
@@ -191,6 +207,13 @@ class MainActivity : Activity() {
             targetFile?.let { try { it.delete() } catch (_: Exception) {} }
             targetFile = null
             outputName = null
+        }
+
+        @JavascriptInterface
+        @Synchronized
+        fun abortMp4(): String {
+            abortInternal()
+            return "ABORTED"
         }
 
         @JavascriptInterface
