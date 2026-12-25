@@ -137,6 +137,25 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         @Synchronized
+        fun appendMp4Hex(hex: String): String {
+            return try {
+                val stream = output ?: throw IllegalStateException("MP4 save was not started")
+                if (hex.isEmpty() || hex.length % 2 != 0 || hex.any { it.digitToIntOrNull(16) == null }) {
+                    throw IllegalArgumentException("Invalid MP4 binary chunk")
+                }
+                val bytes = ByteArray(hex.length / 2) { index ->
+                    ((hex[index * 2].digitToInt(16) shl 4) or hex[index * 2 + 1].digitToInt(16)).toByte()
+                }
+                stream.write(bytes)
+                "OK"
+            } catch (e: Exception) {
+                abortInternal()
+                "ERROR:" + (e.message ?: "Cannot write MP4 binary data")
+            }
+        }
+
+        @JavascriptInterface
+        @Synchronized
         fun finishMp4(): String {
             return try {
                 val stream = output ?: throw IllegalStateException("No MP4 data to finish")
