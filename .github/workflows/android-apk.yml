@@ -35,6 +35,20 @@ jobs:
         run: |
           yes | sdkmanager --licenses
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Bundle FFmpeg WebAssembly MP4 encoder
+        run: |
+          mkdir -p app/src/main/assets
+          BASE="https://raw.githubusercontent.com/philipasuncion6-tech/AUTUMN-TREE-LOVE-NOTE-STUDIO/main/assets"
+          curl -fL "$BASE/ffmpeg-core-esm.js" -o app/src/main/assets/ffmpeg-core-esm.js
+          curl -fL "$BASE/ffmpeg-core-esm.wasm" -o app/src/main/assets/ffmpeg-core-esm.wasm
+          curl -fL "$BASE/814.ffmpeg.js" -o app/src/main/assets/814.ffmpeg.js
+          curl -fL "https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js" -o app/src/main/assets/ffmpeg.js
+          curl -fL "https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/umd/index.js" -o app/src/main/assets/ffmpeg-util.js
+          test -s app/src/main/assets/ffmpeg-core-esm.js
+          test -s app/src/main/assets/ffmpeg-core-esm.wasm
+          test -s app/src/main/assets/814.ffmpeg.js
+          test -s app/src/main/assets/ffmpeg.js
+          test -s app/src/main/assets/ffmpeg-util.js
       - name: Restore stable Android debug signing key
         uses: actions/cache/restore@v4
         with:
