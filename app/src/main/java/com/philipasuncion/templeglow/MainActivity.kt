@@ -19,13 +19,16 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         webView = WebView(this)
         setContentView(webView)
+
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             allowFileAccess = true
-            mediaPlaybackRequiresUserGesture = true
+            allowContentAccess = true
+            mediaPlaybackRequiresUserGesture = false
             cacheMode = WebSettings.LOAD_DEFAULT
         }
+
         webView.webViewClient = WebViewClient()
         webView.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
@@ -35,19 +38,36 @@ class MainActivity : Activity() {
             ): Boolean {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = callback
-                val intent = params?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+
+                // ACTION_OPEN_DOCUMENT reliably returns persistable content:// URIs
+                // for audio, video and .lrc/text files on modern Android versions.
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
+                    putExtra(
+                        Intent.EXTRA_MIME_TYPES,
+                        arrayOf(
+                            "audio/*",
+                            "video/*",
+                            "text/*",
+                            "application/octet-stream",
+                            "*/*"
+                        )
+                    )
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
+
                 return try {
                     startActivityForResult(intent, fileRequestCode)
                     true
                 } catch (_: Exception) {
+                    fileCallback?.onReceiveValue(null)
                     fileCallback = null
                     false
                 }
             }
         }
+
         webView.loadUrl("file:///android_asset/index.html")
     }
 
@@ -55,7 +75,12 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == fileRequestCode) {
-            val result = if (resultCode == Activity.RESULT_OK) WebChromeClient.FileChooserParams.parseResult(resultCode, data) else null
+            val result = if (resultCode == Activity.RESULT_OK) {
+                WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+                    ?: data?.data?.let { arrayOf(it) }
+            } else {
+                null
+            }
             fileCallback?.onReceiveValue(result)
             fileCallback = null
         }
@@ -66,6 +91,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        fileCallback?.onReceiveValue(null)
+        fileCallback = null
         if (::webView.isInitialized) webView.destroy()
         super.onDestroy()
     }
