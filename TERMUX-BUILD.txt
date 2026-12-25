@@ -1,0 +1,68 @@
+TEMPLE GLOW PLAYER — BUILD FROM YOUR ANDROID PHONE USING TERMUX
+
+Important:
+This project is Android source, not yet an APK. Termux on an ARM64 phone cannot
+reliably run Google's standard Android command-line build tools directly because
+Google distributes those host tools for x86_64 Linux. This kit therefore uses
+GitHub Actions' free cloud build runner to compile the APK. You can control the
+whole process from your phone; no PC or Android Studio is needed.
+
+A. Prepare the ZIP in Termux
+1. Install Termux from a trusted source (F-Droid or the official Termux GitHub).
+2. In Termux:
+   pkg update -y && pkg upgrade -y
+   pkg install git unzip
+3. Extract this ZIP to a folder. Example:
+   mkdir -p ~/TempleGlow
+   cd ~/TempleGlow
+   unzip ~/storage/downloads/TempleGlowPlayer-Termux-Build-Kit.zip
+   cd TempleGlowPlayer-Android
+
+B. Upload source to GitHub (phone browser)
+1. Sign in at https://github.com and create a NEW private repository named
+   TempleGlowPlayer. Do not add README/license/gitignore during creation.
+2. Open the empty repository, choose "Add file" > "Upload files".
+3. Upload the CONTENTS of the TempleGlowPlayer-Android folder, including the
+   hidden .github folder and its workflow file. If the mobile page hides hidden
+   files, use Git from Termux instead (see section C).
+4. Commit to the main branch.
+
+C. Alternative: push using Git from Termux
+Create a GitHub Personal Access Token with repository Contents read/write access.
+Keep it private; never paste it into ChatGPT or share it.
+   git init
+   git branch -M main
+   git add .
+   git -c user.name="Philip Asuncion" -c user.email="your-email@example.com" commit -m "Prepare Temple Glow Player"
+   git remote add origin https://github.com/YOUR-USERNAME/TempleGlowPlayer.git
+   git push -u origin main
+When Git asks for a password, paste your GitHub token (input will not appear).
+
+D. Download the APK
+1. In GitHub repository, open Actions.
+2. Select "Build Temple Glow Player APK".
+3. If it has not run automatically, tap "Run workflow".
+4. Wait for the green check mark.
+5. Open the completed run, scroll to Artifacts, and download
+   TempleGlowPlayer-debug-apk.
+6. Extract the artifact ZIP. It contains app-debug.apk.
+7. Tap the APK to install. If Android blocks it, allow this file manager/browser
+   to install unknown apps, then retry.
+
+Build settings: JDK 17, Android Gradle Plugin 8.6.1, Gradle 8.x, Android SDK 35.
+The workflow builds a debug APK for testing. A signed release APK can be prepared
+later if you want to publish/share it.
+
+Project features declared in the source:
+- animated night sky and falling gold sparkles
+- vector temple artwork (not a photo of your exact church)
+- animated gold lyrics and creator caption
+- audio-reactive equalizer visualization
+- audio, LRC and MP4 selection through Android file picker
+
+Caption:
+Created by Philip Asuncion
+Inspired by My Family and Our Faith in God
+
+The APK has NOT been compiled yet. The GitHub Actions workflow performs that
+actual compile and provides the APK artifact only after a successful build.
