@@ -36,7 +36,7 @@ jobs:
           yes | sdkmanager --licenses
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Restore stable Android debug signing key
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/.android/debug.keystore
           key: templeglow-debug-signing-v1
@@ -50,6 +50,12 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US" \
               -keyalg RSA -keysize 2048 -validity 10000
           fi
+      - name: Save stable Android debug signing key
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: templeglow-debug-signing-v1
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug -PVERSION_CODE=${{ github.run_number }}
       - name: Upload APK
