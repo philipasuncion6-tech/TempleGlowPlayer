@@ -11,8 +11,8 @@ android {
         applicationId 'com.philipasuncion.templeglow'
         minSdk 23
         targetSdk 35
-        versionCode 1
-        versionName '1.0.1'
+        versionCode (project.findProperty('VERSION_CODE') ?: '1').toString().toInteger()
+        versionName "1.0.${versionCode}"
     }
 
     compileOptions {
