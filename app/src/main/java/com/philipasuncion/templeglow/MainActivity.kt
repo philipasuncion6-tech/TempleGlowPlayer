@@ -3,6 +3,14 @@ package com.philipasuncion.templeglow
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.content.ContentValues
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Base64
+import android.webkit.JavascriptInterface
+import java.io.File
+import java.io.FileOutputStream
 import android.os.Bundle
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -29,6 +37,7 @@ class MainActivity : Activity() {
             cacheMode = WebSettings.LOAD_DEFAULT
         }
 
+        webView.addJavascriptInterface(ExportBridge(), "TempleExport")
         webView.webViewClient = WebViewClient()
         webView.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
@@ -69,6 +78,38 @@ class MainActivity : Activity() {
         }
 
         webView.loadUrl("file:///android_asset/index.html")
+    }
+
+    inner class ExportBridge {
+        @JavascriptInterface
+        fun saveMp4(base64Data: String): String {
+            return try {
+                val bytes = Base64.decode(base64Data, Base64.DEFAULT)
+                val name = "TempleGlowPlayer-${System.currentTimeMillis()}.mp4"
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, name)
+                        put(MediaStore.Downloads.MIME_TYPE, "video/mp4")
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IllegalStateException("Cannot create Downloads file")
+                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                        ?: throw IllegalStateException("Cannot write MP4")
+                    values.clear()
+                    values.put(MediaStore.Downloads.IS_PENDING, 0)
+                    contentResolver.update(uri, values, null, null)
+                } else {
+                    val dir = getExternalFilesDir(Environment.DIRECTORY_MOVIES)
+                        ?: throw IllegalStateException("Movies folder unavailable")
+                    FileOutputStream(File(dir, name)).use { it.write(bytes) }
+                }
+                "SAVED:$name"
+            } catch (e: Exception) {
+                "ERROR:${e.message ?: "Cannot save MP4"}"
+            }
+        }
     }
 
     @Deprecated("Deprecated in Android API, retained for WebView file chooser compatibility")
